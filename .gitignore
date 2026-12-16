@@ -1,0 +1,12 @@
+.venv/
+.venv312/
+.venv313/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+audio_uploads/*
+!audio_uploads/.gitkeep
+*.db
+*.sqlite3
