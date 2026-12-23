@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AFET-AI · Olay Koordinasyon Masası</title>
+<link rel="preconnect" href="https://unpkg.com">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+<div class="app-shell">
+<aside class="sidebar">
+  <a class="brand" href="#"><span class="brand-mark">A<span>·</span></span><span><b>AFET-AI</b><small>SAHA KOORDİNASYON SİSTEMİ</small></span></a>
+  <div class="side-label">ÇALIŞMA ALANI</div>
+  <button class="nav-item active" data-view="overview"><i>⌂</i> Genel görünüm</button>
+  <button class="nav-item" data-view="intake"><i>◉</i> İhbar masası</button>
+  <button class="nav-item" data-view="map"><i>⌖</i> Olay haritası</button>
+  <button class="nav-item" data-view="incidents"><i>▤</i> Olay kayıtları</button>
+  <button class="nav-item" data-view="satellite"><i>◌</i> Uydu gözlemi</button>
+  <div class="sidebar-bottom"><div class="status-dot"></div><span>Yerel prototip aktif</span><small>v0.9 · Araştırma sürümü</small></div>
+</aside>
+
+<main class="main-area">
+<header class="topbar"><div><span class="crumb">AFET YÖNETİMİ</span><span class="crumb-sep">/</span><b id="pageName">Genel görünüm</b></div>
+<div class="top-actions"><span class="live-pill"><i></i> SİSTEM HAZIR</span><button class="icon-btn" id="refreshBtn" title="Yenile">↻</button></div></header>
+
+<section class="view active" id="view-overview">
+  <div class="welcome-row"><div><div class="eyebrow">KOORDİNASYON MERKEZİ / 01</div><h1>Olaylara genel bakış<span>.</span></h1><p class="subhead">İhbarları değerlendir, saha bilgisini bir araya getir, öncelikleri görünür kıl.</p></div><button class="primary-btn" data-goto="intake">＋ Yeni ihbar oluştur</button></div>
+  <div class="stat-grid">
+    <article class="stat-card"><span class="stat-label">KAYITLI OLAY</span><strong id="statTotal">0</strong><small>Veritabanındaki toplam kayıt</small><span class="stat-glyph">▤</span></article>
+    <article class="stat-card"><span class="stat-label">KRİTİK / YÜKSEK</span><strong id="statUrgent">0</strong><small>İnsan değerlendirmesi bekliyor</small><span class="stat-glyph alert">!</span></article>
+    <article class="stat-card"><span class="stat-label">DOĞRULANAN</span><strong id="statVerified">0</strong><small>Operatör tarafından işaretlendi</small><span class="stat-glyph">✓</span></article>
+    <article class="stat-card"><span class="stat-label">AÇIK KAYIT</span><strong id="statOpen">0</strong><small>İnceleme sürecindeki olaylar</small><span class="stat-glyph">◷</span></article>
+  </div>
+  <div class="content-grid">
+    <section class="surface map-surface"><div class="section-head"><div><span class="eyebrow">COĞRAFİ DURUM</span><h2>Olay dağılımı</h2></div><button class="text-btn" data-goto="map">Haritayı aç ↗</button></div><div id="overviewMap" class="map"></div><div class="map-legend"><span><i class="legend-dot red"></i> Kritik / Yüksek</span><span><i class="legend-dot amber"></i> Orta</span><span><i class="legend-dot teal"></i> Diğer</span></div></section>
+    <section class="surface latest-surface"><div class="section-head"><div><span class="eyebrow">SON HAREKETLER</span><h2>Son ihbarlar</h2></div><button class="text-btn" data-goto="incidents">Tümünü gör ↗</button></div><div id="latestList" class="latest-list"><div class="empty-state">Henüz olay kaydı yok.</div></div></section>
+  </div>
+  <div class="bottom-note"><b>Çalışma ilkesi</b><span>Bu ekrandaki yapay zekâ analizleri karar desteğidir. Konum, risk ve kaynak önerileri saha sorumlusu tarafından doğrulanmadan kesin bilgi kabul edilmemelidir.</span></div>
+</section>
+
+<section class="view" id="view-intake">
+  <div class="welcome-row"><div><div class="eyebrow">İHBAR ALIMI / 02</div><h1>İhbar masası<span>.</span></h1><p class="subhead">Vatandaş anlatımını al, eksik bilgileri sor, olay özetini oluştur.</p></div><span class="tag tag-neutral">GEMINI + WHISPER</span></div>
+  <div class="intake-grid">
+    <section class="surface conversation-panel"><div class="section-head"><div><span class="eyebrow">CANLI GÖRÜŞME</span><h2>İhbar asistanı</h2></div><span class="online-label"><i></i> Hazır</span></div>
+      <div id="chat" class="chat-window"><div class="assistant-intro"><span class="bot-avatar">A·</span><div><b>AFET-AI</b><p>Merhaba. Olayı kendi cümlelerinle anlatabilirsin. Sana eksik bilgileri tek tek soracağım.</p></div></div></div>
+      <div class="voice-strip"><button id="startVoice" class="round-action">●</button><div><b>Mikrofonla konuş</b><small id="voiceStatus">Başlatmak için mikrofon düğmesine dokun.</small></div><button id="stopVoice" class="stop-action" disabled>Durdur</button></div>
+      <form id="messageForm" class="message-form"><input id="messageInput" maxlength="2000" placeholder="İhbarı buraya yaz..." autocomplete="off"><button class="send-btn" id="sendButton">Gönder <span>↗</span></button></form>
+      <div class="upload-row"><label class="file-pick">Ses dosyası seç<input type="file" id="audioFile" accept=".wav,.mp3,.m4a,.ogg,.webm,.mp4,audio/*"></label><button id="uploadBtn" class="text-btn">Whisper ile yazıya çevir ↗</button><span id="uploadStatus"></span></div><p id="transcript" class="transcript"></p>
+    </section>
+    <aside class="surface intelligence-panel"><div class="section-head"><div><span class="eyebrow">YAPILANDIRILMIŞ VERİ</span><h2>Olay kartı</h2></div><span class="tag tag-ai">AI ANALİZİ</span></div>
+      <div id="memoryView" class="memory-list"><div class="memory-row"><span>Olay türü</span><b>Belirsiz</b></div><div class="memory-row"><span>Konum</span><b>Belirsiz</b></div><div class="memory-row"><span>Aciliyet</span><b>Belirsiz</b></div></div>
+      <div class="priority-box"><span>ÖNCELİK DEĞERLENDİRMESİ</span><strong id="urgencyText">Henüz belirlenmedi</strong><p id="missingFields">İhbar geldikçe bilgiler burada güncellenecek.</p></div>
+      <div class="recommend-box"><b>Koordinasyon için kontrol listesi</b><ul id="recommendations"><li>Önce ihbar bilgilerini toplayın.</li></ul></div>
+      <button class="primary-btn full" id="saveIncidentBtn" disabled>Olay kaydını oluştur</button>
+      <p class="microcopy">Kaydetmeden önce bilgileri kontrol edin. AI çıktısı otomatik doğrulama değildir.</p>
+    </aside>
+  </div>
+</section>
+
+<section class="view" id="view-map">
+ <div class="welcome-row"><div><div class="eyebrow">COĞRAFİ FARKINDALIK / 03</div><h1>Olay haritası<span>.</span></h1><p class="subhead">GPS konumunu ekle veya tariften yaklaşık konum ara.</p></div><button class="secondary-btn" id="locateBtn">◎ Cihaz konumumu al</button></div>
+ <div class="surface map-tools"><input id="locationQuery" placeholder="Örn. Balıkesir, Karesi, ..."><button class="primary-btn" id="geocodeBtn">Tariften konum bul</button><span id="geoStatus" class="microcopy"></span></div>
+ <div class="surface large-map-wrap"><div id="mainMap" class="map large-map"></div><div class="map-footnote">Harita işaretleri yaklaşık konum gösterebilir. GPS izni için HTTPS veya localhost gerekir.</div></div>
+ <div class="surface coordinate-card"><div><span class="eyebrow">SEÇİLİ KONUM</span><b id="selectedLocation">Henüz konum seçilmedi</b><small id="coordinates">Koordinat bilgisi yok</small></div><button class="secondary-btn" id="useLocationBtn">İhbar kartına aktar</button></div>
+</section>
+
+<section class="view" id="view-incidents">
+ <div class="welcome-row"><div><div class="eyebrow">KAYIT YÖNETİMİ / 04</div><h1>Olay kayıtları<span>.</span></h1><p class="subhead">Kaydedilen olayları incele, doğrulama durumunu güncelle.</p></div><button class="secondary-btn" id="exportBtn">↓ CSV dışa aktar</button></div>
+ <div class="surface table-surface"><div class="table-toolbar"><input id="incidentSearch" placeholder="Olay veya konum ara..."><span id="recordCount">0 kayıt</span></div><div class="table-scroll"><table><thead><tr><th>OLAY</th><th>KONUM</th><th>ACİLİYET</th><th>DURUM</th><th>DOĞRULAMA</th><th></th></tr></thead><tbody id="incidentRows"><tr><td colspan="6" class="empty-state">Henüz kayıt yok.</td></tr></tbody></table></div></div>
+</section>
+
+<section class="view" id="view-satellite">
+ <div class="welcome-row"><div><div class="eyebrow">UZAKTAN ALGILAMA / 05</div><h1>Uydu gözlemi<span>.</span></h1><p class="subhead">Açık uydu katmanları ve yangın algılama verileri için bağlantı alanı.</p></div><span class="tag tag-neutral">VERİ KAYNAKLARI</span></div>
+ <div class="satellite-grid">
+  <article class="surface data-card"><span class="data-icon">◉</span><span class="eyebrow">NASA · FIRMS</span><h2>Aktif yangın algılamaları</h2><p>VIIRS uydu sensörlerinden alınan yangın/termal anomali noktaları. Algılama, sahada yangın bulunduğunu tek başına kanıtlamaz.</p><div id="firmsStatus" class="data-status">API anahtarı kontrol ediliyor...</div><div class="inline-controls"><select id="firmsDays"><option value="1">Son 1 gün</option><option value="2">Son 2 gün</option><option value="5">Son 5 gün</option></select><button id="loadFirmsBtn" class="secondary-btn">Veriyi yükle</button></div></article>
+  <article class="surface data-card"><span class="data-icon">▧</span><span class="eyebrow">COPERNICUS · SENTINEL</span><h2>Sentinel görüntü kataloğu</h2><p>Sentinel-1 radar ve Sentinel-2 optik görüntüler; çekim tarihi, bulutluluk ve çözünürlük kontrol edilerek değerlendirilmelidir.</p><div id="sentinelStatus" class="data-status">Bağlantı durumu kontrol ediliyor...</div><div class="inline-controls"><a class="text-btn" href="https://dataspace.copernicus.eu/" target="_blank" rel="noopener">Copernicus Data Space ↗</a></div></article>
+ </div>
+ <div class="surface large-map-wrap"><div class="section-head"><div><span class="eyebrow">UYDU TABANI</span><h2>Görüntü katmanı</h2></div><span class="microcopy">Esri World Imagery · çevrimiçi harita katmanı</span></div><div id="satelliteMap" class="map large-map"></div></div>
+ <div class="bottom-note"><b>Veri sınırı</b><span>Bu sürüm NASA FIRMS için anahtar destekli veri çekimini içerir. Copernicus kimlik bilgisi durumu gösterilir; Sentinel görüntü indirme ve değişim analizi ayrıca kimlik doğrulama ve veri işleme kurulumu gerektirir.</span></div>
+</section>
+<footer class="footer">AFET-AI · Eğitim ve araştırma prototipi <span>Resmî 112 hizmeti değildir · İnsan doğrulaması zorunludur</span></footer>
+</main>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body></html>
