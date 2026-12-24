@@ -11,7 +11,7 @@
       body:JSON.stringify({query:String(query||"").trim()})
     });
     const data = await response.json();
-    if(!response.ok || !data.success) throw new Error(data.error || "Konum servisi yanıt vermedi.");
+    if(!response.ok || !data.success) throw new Error((data.error || "Konum servisi yanıt vermedi.") + (data.detail ? " Ayrıntı: " + data.detail : ""));
     return data;
   }
   function show(map, point){
