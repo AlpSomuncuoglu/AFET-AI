@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id);
 let chatHistory = [], memory = {}, incidents = [], selectedPoint = null;
 let overviewMap, mainMap, satelliteMap, markers = [];
+let lastAutoGeocodeQuery = "";
 const defaultMemory = {event_type:"Belirsiz",location:"Belirsiz",injured_people:"Belirsiz",trapped_people:"Belirsiz",needs:[],hazards:[],urgency:"Belirsiz",uncertainties:[],summary:""};
 const urgencyClass = value => String(value||"").toLocaleLowerCase("tr-TR").replaceAll("ı","i");
 function go(view){document.querySelectorAll(".view").forEach(x=>x.classList.remove("active"));$("view-"+view).classList.add("active");document.querySelectorAll(".nav-item").forEach(x=>x.classList.toggle("active",x.dataset.view===view));$("pageName").textContent=({overview:"Genel görünüm",intake:"İhbar masası",map:"Olay haritası",incidents:"Olay kayıtları",satellite:"Uydu gözlemi"})[view];setTimeout(()=>[overviewMap,mainMap,satelliteMap].forEach(m=>m&&m.invalidateSize()),120);}
@@ -43,7 +44,7 @@ function speak(text){if(!window.speechSynthesis)return;window.speechSynthesis.ca
 async function sendMessage(text){
  text=text.trim();if(!text)return;addMessage("user",text);$("messageInput").value="";$("sendButton").disabled=true;$("voiceStatus").textContent="Yanıt hazırlanıyor...";
  try{const r=await fetch("/api/conversation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:text,history:chatHistory.slice(0,-1),memory})});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"Yanıt alınamadı.");
- memory=d.memory||memory;renderMemory(memory);addMessage("assistant",d.answer);$("recommendations").innerHTML=(d.recommendations||[]).map(x=>`<li>${escapeHtml(x)}</li>`).join("");$("saveIncidentBtn").disabled=false;$("voiceStatus").textContent="Konuşma devam ediyor. Bilgileri kontrol edip kaydedebilirsin.";speak(d.answer);
+ memory=d.memory||memory;renderMemory(memory);autoLocateFromMemory();addMessage("assistant",d.answer);$("recommendations").innerHTML=(d.recommendations||[]).map(x=>`<li>${escapeHtml(x)}</li>`).join("");$("saveIncidentBtn").disabled=false;$("voiceStatus").textContent="Konuşma devam ediyor. Bilgileri kontrol edip kaydedebilirsin.";speak(d.answer);
  }catch(e){addMessage("assistant","Şu anda yanıt oluşturamadım. Mesajın konuşma ekranında duruyor. Hata: "+e.message);$("voiceStatus").textContent="API bağlantısı kontrol edilmeli.";}
  finally{$("sendButton").disabled=false;}
 }
@@ -54,7 +55,37 @@ $("startVoice").onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpe
 $("stopVoice").onclick=stopListening;
 $("uploadBtn").onclick=async()=>{const f=$("audioFile").files[0];if(!f){$("uploadStatus").textContent="Önce ses dosyası seçin.";return;}const fd=new FormData();fd.append("audio",f);$("uploadStatus").textContent="Whisper çözümlüyor...";try{const r=await fetch("/api/transcribe",{method:"POST",body:fd});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error);$("transcript").textContent=d.transcript;$("uploadStatus").textContent=`Çözümlendi · ${d.duration||0} sn`;$("messageInput").value=d.transcript;}catch(e){$("uploadStatus").textContent="Hata: "+e.message;}};
 $("saveIncidentBtn").onclick=async()=>{const payload={...memory,source:"Konuşma",status:"İnceleme bekliyor",verified:false};const loc=selectedPoint;if(loc){payload.lat=loc.lat;payload.lon=loc.lon;payload.location=loc.label||memory.location;}payload.summary=memory.summary||"Konuşma üzerinden oluşturulan olay kaydı.";try{const r=await fetch("/api/incidents",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});if(!r.ok)throw Error("Kayıt yapılamadı");$("voiceStatus").textContent="Olay kaydı oluşturuldu. İnsan doğrulaması bekliyor.";await loadIncidents();}catch(e){$("voiceStatus").textContent=e.message;}};
-function setSelected(p){selectedPoint=p;$("selectedLocation").textContent=p.label||"Seçilen konum";$("coordinates").textContent=`${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;if(mainMap){mainMap.setView([p.lat,p.lon],13);L.marker([p.lat,p.lon]).addTo(mainMap).bindPopup("Seçilen yaklaşık konum").openPopup();}}
+function setSelected(p){
+ selectedPoint={...p,approximate:p.approximate!==false};
+ $("selectedLocation").textContent=p.label||"Seçilen konum";
+ $("coordinates").textContent=`${Number(p.lat).toFixed(5)}, ${Number(p.lon).toFixed(5)}`;
+ [mainMap,overviewMap].forEach(map=>{
+   if(map && window.AFETLocationMarker) window.AFETLocationMarker.show(map,selectedPoint);
+   else if(map){map.setView([p.lat,p.lon],12);L.marker([p.lat,p.lon]).addTo(map).bindPopup("Yaklaşık konum — doğrulanmalı").openPopup();}
+ });
+}
+async function autoLocateFromMemory(){
+ const query=String(memory.location||"").trim();
+ const normalized=query.toLocaleLowerCase("tr-TR");
+ if(!query || normalized==="belirsiz" || normalized==="bilinmiyor" || query.length<3 || query===lastAutoGeocodeQuery) return;
+ lastAutoGeocodeQuery=query;
+ $("geoStatus").textContent="Gemini'nin çıkardığı konum haritada aranıyor...";
+ try{
+   const result=window.AFETLocationMarker
+     ? await window.AFETLocationMarker.search(query)
+     : await (async()=>{const r=await fetch("/api/geocode",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query})});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"Konum bulunamadı");return d;})();
+   if(!result.results || !result.results.length){
+     $("geoStatus").textContent="Konum metni alındı ancak haritada eşleşme bulunamadı. Haritadan elle aratabilirsiniz.";
+     return;
+   }
+   const p=result.results[0];
+   setSelected({...p,label:p.label||query,approximate:true,source:"Gemini konum çıkarımı"});
+   $("locationQuery").value=query;
+   $("geoStatus").textContent="Gemini konumu yaklaşık olarak işaretlendi. Kaydetmeden önce haritadan doğrulayın.";
+ }catch(error){
+   $("geoStatus").textContent="Konum otomatik bulunamadı: "+error.message+" — haritadan elle aratabilirsiniz.";
+ }
+}
 $("locateBtn").onclick=()=>{if(!navigator.geolocation){$("geoStatus").textContent="Tarayıcı konum özelliği yok.";return;}$("geoStatus").textContent="Konum izni bekleniyor...";navigator.geolocation.getCurrentPosition(p=>{setSelected({lat:p.coords.latitude,lon:p.coords.longitude,label:"Cihaz GPS konumu (doğrulanmalı)"});$("geoStatus").textContent="GPS konumu alındı; doğruluğu cihaz sinyaline bağlı.";},e=>$("geoStatus").textContent="Konum alınamadı: "+e.message,{enableHighAccuracy:true,timeout:12000});};
 $("geocodeBtn").onclick=async()=>{const q=$("locationQuery").value.trim();if(!q)return;$("geoStatus").textContent="Konum aranıyor...";try{const r=await fetch("/api/geocode",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:q})});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error);if(!d.results.length)throw Error("Eşleşen yer bulunamadı.");const p=d.results[0];setSelected(p);$("geoStatus").textContent=d.warning;}catch(e){$("geoStatus").textContent=e.message;}};
 $("useLocationBtn").onclick=()=>{if(selectedPoint){memory.location=selectedPoint.label;renderMemory(memory);$("voiceStatus").textContent="Yaklaşık konum olay kartına aktarıldı.";go("intake");}};
