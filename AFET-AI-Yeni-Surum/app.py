@@ -186,7 +186,11 @@ Yalnızca geçerli JSON döndür:
  "answer":"Kısa Türkçe yanıt veya tek soru",
  "memory":{{
   "event_type":"Deprem/Yangın/Diğer/Belirsiz",
-  "location":"Tarif edilen konum veya Belirsiz",
+  "location":"Vatandaşın kendi ifadesiyle konum tarifi veya Belirsiz",
+  "location_parts":{"province":"","district":"","neighborhood":"","landmark":""},
+  "location_confidence":"dusuk/orta/yuksek",
+  "location_precision":"il/ilce/mahalle/mevki/belirsiz",
+  "location_query":"Haritada aranacak doğrulanabilir yer adı",
   "injured_people":"Sayı/bilgi veya Belirsiz",
   "trapped_people":"Sayı/bilgi veya Belirsiz",
   "needs":[],
@@ -203,9 +207,19 @@ Yalnızca geçerli JSON döndür:
         result = gemini_generate(prompt)
         if not isinstance(result, dict) or not result.get("answer"):
             raise ValueError("Beklenmeyen model yanıtı")
-        result["memory"] = {**{"event_type":"Belirsiz","location":"Belirsiz","injured_people":"Belirsiz",
-            "trapped_people":"Belirsiz","needs":[],"hazards":[],"urgency":"Belirsiz","uncertainties":[],"summary":""},
+        result["memory"] = {**{"event_type":"Belirsiz","location":"Belirsiz","location_parts":{},
+            "location_confidence":"dusuk","location_precision":"belirsiz","location_query":"",
+            "injured_people":"Belirsiz","trapped_people":"Belirsiz","needs":[],"hazards":[],
+            "urgency":"Belirsiz","uncertainties":[],"summary":""},
             **(result.get("memory") if isinstance(result.get("memory"), dict) else {})}
+        # Konumu ayrı alanlarda tut: mahalle bulunamazsa ilçe/il düzeyine geri dön.
+        parts = result["memory"].get("location_parts")
+        if not isinstance(parts, dict):
+            parts = {}
+        parts = {k: str(parts.get(k) or "").strip() for k in ("province","district","neighborhood","landmark")}
+        result["memory"]["location_parts"] = parts
+        structured = ", ".join(x for x in (parts["neighborhood"], parts["landmark"], parts["district"], parts["province"]) if x)
+        result["memory"]["location_query"] = str(result["memory"].get("location_query") or structured).strip()
         result["recommendations"] = recommend_resources(result["memory"])
         result["success"] = True
         return jsonify(result)
@@ -243,9 +257,10 @@ def geocode():
         return jsonify({"success":False,"error":"Daha açıklayıcı bir konum tarifi girin."}), 400
     try:
         r = requests.get("https://nominatim.openstreetmap.org/search",
-                         params={"q":query+", Türkiye","format":"jsonv2","limit":3},
-                         headers={"User-Agent":"AFET-AI-Research-Prototype/1.0 contact: configure-contact"},
-                         timeout=12)
+                         params={"q":query,"format":"jsonv2","countrycodes":"tr","addressdetails":1,
+                                 "limit":3,"accept-language":"tr"},
+                         headers={"User-Agent":"AFET-AI-Research-Prototype/1.0 (AFET-AI location lookup)"},
+                         timeout=15)
         r.raise_for_status()
         results = [{"label":x.get("display_name"),"lat":float(x["lat"]),"lon":float(x["lon"])} for x in r.json()]
         return jsonify({"success":True,"results":results,"warning":"Bu sonuç yaklaşık konumdur; olay yeri olarak doğrulanmamıştır."})
