@@ -19,7 +19,8 @@
     const previous = mapMarkers.get(map);
     if(previous) map.removeLayer(previous);
     const marker = L.marker([Number(point.lat),Number(point.lon)]).addTo(map);
-    marker.bindPopup("<b>Yaklaşık konum</b><br>"+escapeText(point.label||"Gemini konum çıkarımı")+"<br><small>Olay yeri olarak doğrulanmamıştır.</small>");
+    const provider = point.provider ? " · " + escapeText(point.provider) : "";
+    marker.bindPopup("<b>Yaklaşık konum</b><br>"+escapeText(point.label||"Seçilen konum")+provider+"<br><small>Olay yeri olarak doğrulanmamıştır.</small>");
     mapMarkers.set(map,marker);
     map.setView([Number(point.lat),Number(point.lon)],12);
     marker.openPopup();
