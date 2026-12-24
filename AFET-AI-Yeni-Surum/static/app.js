@@ -65,25 +65,35 @@ function setSelected(p){
  });
 }
 async function autoLocateFromMemory(){
- const query=String(memory.location||"").trim();
- const normalized=query.toLocaleLowerCase("tr-TR");
- if(!query || normalized==="belirsiz" || normalized==="bilinmiyor" || query.length<3 || query===lastAutoGeocodeQuery) return;
- lastAutoGeocodeQuery=query;
+ const parts=memory.location_parts||{};
+ const candidates=[
+   [parts.neighborhood,parts.landmark,parts.district,parts.province].filter(Boolean).join(", "),
+   [parts.district,parts.province].filter(Boolean).join(", "),
+   String(memory.location_query||"").trim(),
+   String(memory.location||"").trim()
+ ].filter((q,i,a)=>q.length>=3 && !["belirsiz","bilinmiyor"].includes(q.toLocaleLowerCase("tr-TR")) && a.indexOf(q)===i);
+ const requestKey=candidates.join(" | ");
+ if(!candidates.length || requestKey===lastAutoGeocodeQuery) return;
  $("geoStatus").textContent="Gemini'nin çıkardığı konum haritada aranıyor...";
  try{
-   const result=window.AFETLocationMarker
-     ? await window.AFETLocationMarker.search(query)
-     : await (async()=>{const r=await fetch("/api/geocode",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query})});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"Konum bulunamadı");return d;})();
-   if(!result.results || !result.results.length){
-     $("geoStatus").textContent="Konum metni alındı ancak haritada eşleşme bulunamadı. Haritadan elle aratabilirsiniz.";
+   let result=null, matchedQuery="";
+   for(const query of candidates){
+     const data=window.AFETLocationMarker
+       ? await window.AFETLocationMarker.search(query)
+       : await (async()=>{const r=await fetch("/api/geocode",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query})});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"Konum servisi yanıt vermedi");return d;})();
+     if(data.results && data.results.length){result=data;matchedQuery=query;break;}
+   }
+   if(!result){
+     $("geoStatus").textContent="Konum metni alındı ancak eşleşme bulunamadı. İlçe ve il bilgisi netleşince tekrar deneyebilir veya haritadan arayabilirsiniz.";
      return;
    }
    const p=result.results[0];
-   setSelected({...p,label:p.label||query,approximate:true,source:"Gemini konum çıkarımı"});
-   $("locationQuery").value=query;
-   $("geoStatus").textContent="Gemini konumu yaklaşık olarak işaretlendi. Kaydetmeden önce haritadan doğrulayın.";
+   lastAutoGeocodeQuery=requestKey;
+   setSelected({...p,label:p.label||matchedQuery,approximate:true,source:"Gemini konum çıkarımı"});
+   $("locationQuery").value=matchedQuery;
+   $("geoStatus").textContent="Yaklaşık konum işaretlendi ("+matchedQuery+"). Olay yeri olarak doğrulanmamıştır; kaydetmeden önce kontrol edin.";
  }catch(error){
-   $("geoStatus").textContent="Konum otomatik bulunamadı: "+error.message+" — haritadan elle aratabilirsiniz.";
+   $("geoStatus").textContent="Konum otomatik bulunamadı: "+error.message+" — ilçe/il bilgisiyle tekrar deneyebilirsiniz.";
  }
 }
 $("locateBtn").onclick=()=>{if(!navigator.geolocation){$("geoStatus").textContent="Tarayıcı konum özelliği yok.";return;}$("geoStatus").textContent="Konum izni bekleniyor...";navigator.geolocation.getCurrentPosition(p=>{setSelected({lat:p.coords.latitude,lon:p.coords.longitude,label:"Cihaz GPS konumu (doğrulanmalı)"});$("geoStatus").textContent="GPS konumu alındı; doğruluğu cihaz sinyaline bağlı.";},e=>$("geoStatus").textContent="Konum alınamadı: "+e.message,{enableHighAccuracy:true,timeout:12000});};
