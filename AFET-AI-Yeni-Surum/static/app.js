@@ -69,9 +69,12 @@ async function autoLocateFromMemory(){
  const candidates=[
    [parts.neighborhood,parts.landmark,parts.district,parts.province].filter(Boolean).join(", "),
    [parts.district,parts.province].filter(Boolean).join(", "),
-   String(memory.location_query||"").trim(),
-   String(memory.location||"").trim()
- ].filter((q,i,a)=>q.length>=3 && !["belirsiz","bilinmiyor"].includes(q.toLocaleLowerCase("tr-TR")) && a.indexOf(q)===i);
+   String(memory.location_query||"").trim()
+ ].filter((q,i,a)=>{
+   const normalized=q.toLocaleLowerCase("tr-TR");
+   const tooGeneric=/^(belirsiz|bilinmiyor|balıkesir merkez|istanbul merkez|ankara merkez|izmir merkez|merkez)$/i.test(normalized);
+   return q.length>=3 && !tooGeneric && a.indexOf(q)===i;
+ });
  const requestKey=candidates.join(" | ");
  if(!candidates.length || requestKey===lastAutoGeocodeQuery) return;
  $("geoStatus").textContent="Gemini'nin çıkardığı konum haritada aranıyor...";
@@ -104,4 +107,12 @@ $("exportBtn").onclick=()=>{const cols=["id","created_at","event_type","urgency"
 async function loadSatelliteStatus(){try{const r=await fetch("/api/sentinel-status");const d=await r.json();$("sentinelStatus").textContent=d.message;}catch(e){$("sentinelStatus").textContent="Durum alınamadı.";}}
 $("loadFirmsBtn").onclick=async()=>{const status=$("firmsStatus");status.textContent="NASA FIRMS verisi isteniyor...";try{const r=await fetch("/api/firms?days="+$("firmsDays").value);const d=await r.json();if(!d.configured){status.textContent=d.message;return;}if(!d.success)throw Error(d.message);status.textContent=`${d.count} algılama noktası alındı. ${d.note}`;if(satelliteMap){const layer=L.layerGroup(d.points.map(p=>L.circleMarker([p.lat,p.lon],{radius:5,color:"#b74f3e",fillOpacity:.65}).bindPopup(`Algılama · ${p.acq_date||""} ${p.acq_time||""}<br>Güven: ${p.confidence||"Belirtilmedi"}`))).addTo(satelliteMap);}}catch(e){status.textContent=e.message;}};
 $("incidentSearch").value="";
-window.addEventListener("DOMContentLoaded",()=>{overviewMap=initMap("overviewMap");mainMap=initMap("mainMap");satelliteMap=initMap("satelliteMap",true);loadIncidents();loadSatelliteStatus();});
+window.addEventListener("DOMContentLoaded",()=>{
+ overviewMap=initMap("overviewMap");mainMap=initMap("mainMap");satelliteMap=initMap("satelliteMap",true);
+ // Haritaya tıklama, geocoding servisleri erişilemese bile manuel yaklaşık konum seçilmesini sağlar.
+ [mainMap,satelliteMap].forEach(map=>map.on("click",e=>{
+   setSelected({lat:e.latlng.lat,lon:e.latlng.lng,label:"Haritadan elle seçilen yaklaşık konum",approximate:true,source:"Manuel harita seçimi"});
+   if($("geoStatus")) $("geoStatus").textContent="Haritadan yaklaşık konum seçildi. Olay yeri olarak doğrulanmalıdır.";
+ }));
+ loadIncidents();loadSatelliteStatus();
+});
